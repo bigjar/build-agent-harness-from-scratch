@@ -1,0 +1,108 @@
+site_name: 从 0 到 1 构建 Agent Harness
+site_description: 核心循环、上下文工程、沙箱安全与生产级架构 —— 零框架纯 Python 手写现代 Agent 运行时
+site_author: bigjar
+site_url: https://bigjar.github.io/build-agent-harness-from-scratch/
+repo_name: bigjar/build-agent-harness-from-scratch
+repo_url: https://github.com/bigjar/build-agent-harness-from-scratch
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: zh
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色模式
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色模式
+
+plugins:
+  - search:
+      lang:
+        - zh
+        - en
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/bigjar/build-agent-harness-from-scratch
+      name: 本书与配套源码仓库
+    - icon: fontawesome/solid/book
+      link: https://bigjar.github.io/build-llm-from-scratch/
+      name: 姊妹篇：《从 0 到 1 构建大语言模型》
+
+nav:
+  - 序言与阅读指南: index.md
+  - 第一篇：全局认知与最小闭环:
+      - 第 1 章：什么是 Agent Harness——为什么「模型之外的一切」决定成败: part1/ch01_overview.md
+      - 第 2 章：从 100 行代码开始：Agentic Loop 与事件流状态机: part1/ch02_agent_loop.md
+      - 第 3 章：模型适配层、推理控制与 Prompt Cache 经济学: part1/ch03_provider_cache.md
+  - 第二篇：工具系统与代码操控引擎:
+      - 第 4 章：工具设计哲学——ACI 与错误自愈: part2/ch04_tool_aci.md
+      - 第 5 章：代码探索与编辑引擎（Search / Edit / Apply-Patch）: part2/ch05_code_editing.md
+      - 第 6 章：Shell 执行引擎与持久化终端会话: part2/ch06_shell_pty.md
+  - 第三篇：上下文工程与长程记忆:
+      - 第 7 章：Context Engineering——上下文装配与注意力预算: part3/ch07_context_engineering.md
+      - 第 8 章：上下文压缩（Compaction）、检查点与会话回溯: part3/ch08_compaction_rollout.md
+      - 第 9 章：长期记忆、代码检索与跨会话学习: part3/ch09_memory_retrieval.md
+  - 第四篇：安全沙箱、扩展生态与多智能体协同:
+      - 第 10 章：纵深防御——OS 沙箱、权限策略与人机审批（HITL）: part4/ch10_sandbox_approval.md
+      - 第 11 章：可扩展体系——MCP、Skills、Hooks 与插件化: part4/ch11_mcp_skills_hooks.md
+      - 第 12 章：多智能体编排——Subagent、Worktree 隔离与协同边界: part4/ch12_multi_agent.md
+  - 第五篇：可观测性、评测体系与生产落地:
+      - 第 13 章：Trace、成本账本与确定性回放调试（Record & Replay）: part5/ch13_trace_replay.md
+      - 第 14 章：Harness 评测工程（Evals）与数据飞轮: part5/ch14_evals_flywheel.md
+      - 第 15 章：产品形态与工程部署——TUI、IDE、Cloud 与远程执行: part5/ch15_production_deployment.md
+  - 附录:
+      - 附录 A：Agent Harness 排坑与反模式手册: appendix/appendix_a_pitfalls.md
+      - 附录 B：主流工业级 Harness 架构对比矩阵: appendix/appendix_b_architecture_matrix.md
