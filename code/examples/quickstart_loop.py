@@ -1,4 +1,4 @@
-"""Chapter 1 & 2 Quickstart: Minimal end-to-end Coding Agent Harness in ~90 lines.
+"""Chapter 1 & 2 Quickstart: Minimal end-to-end Coding Agent Harness in ~100 lines.
 
 Run offline with zero API keys:
     PYTHONPATH=code python3 code/examples/quickstart_loop.py

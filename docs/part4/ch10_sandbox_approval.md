@@ -66,9 +66,9 @@ git status && rm -rf /
 
 ```python
 def evaluate(self, command: str) -> tuple[ApprovalDecision, str]:
-    # 1. 任何复合操作符/管道/命令替换直接强制提级人工审批，绝不走前缀白名单！
-    if any(op in command for op in ("&&", "||", ";", "|", "`", "$(")):
-        return ApprovalDecision.ASK, "compound shell operator requires human review"
+    # 1. 任何复合操作符/管道/重定向/换行命令分隔直接强制提级人工审批，绝不走前缀白名单！
+    if any(op in command for op in ("&&", "||", ";", "|", "`", "$(", ">", "<", "\n", "\r")):
+        return ApprovalDecision.ASK, "compound or redirection shell operator requires human review"
     # 2. 使用 shlex 做词法切分，拒绝畸形引号注入
     try:
         tokens = tuple(shlex.split(command))
@@ -121,8 +121,8 @@ argv.extend(["--", *command])
 (deny network*)
 ```
 
-> [!IMPORTANT]
-> **默认断网（`allow_network=False`）是打断“致命三要素”最立竿见影的一刀！** 绝大多数 Coding Agent 的日常工作（读代码、改代码、跑本地单测、编译检查）根本不需要访问公网；默认关闭网络命名空间，哪怕宿主机上还有可读的本地文件，恶意指令也完全无法把任何字节传出本机。真正需要 `pip install` 或 `git push` 时，再按需弹窗提权单次放行。
+!!! warning "默认断网（`allow_network=False`）是打断“致命三要素”最立竿见影的一刀"
+    绝大多数 Coding Agent 的日常工作（读代码、改代码、跑本地单测、编译检查）根本不需要访问公网；默认关闭网络命名空间，哪怕宿主机上还有可读的本地文件，恶意指令也完全无法把任何字节传出本机。真正需要 `pip install` 或 `git push` 时，再按需弹窗提权单次放行。
 
 对于云端多租户或执行高度不可信第三方代码（如自动评测外部 PR）的场景，则在 OS 沙箱之外进一步升级为 **Docker 容器 + 只读根镜像 + Seccomp Profile** 或 **Firecracker / gVisor 微虚拟机**。
 

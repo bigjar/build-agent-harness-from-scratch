@@ -83,6 +83,8 @@ def search_and_replace(
     allow_multiple: bool = False,
 ) -> str:
     """Safe exact search-and-replace with optimistic concurrency digest check."""
+    if not old_text:
+        raise EditConflictError("old_text must be non-empty.")
     target = _resolve_within(root, rel_path)
     content = target.read_text(encoding="utf-8")
     current_digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
@@ -209,13 +211,14 @@ def apply_patch(root: Path, patch_text: str) -> str:
             staged_writes[target] = None
             summary.append(f"D {rel_path}")
         elif kind == "update":
-            if not target.is_file():
-                raise EditConflictError(f"Cannot update missing file: {rel_path}")
-            cur_text = (
-                staged_writes[target]
-                if target in staged_writes and staged_writes[target] is not None
-                else target.read_text(encoding="utf-8")
-            )
+            if target in staged_writes:
+                if staged_writes[target] is None:
+                    raise EditConflictError(f"Cannot update file deleted earlier in patch: {rel_path}")
+                cur_text = staged_writes[target]
+            else:
+                if not target.is_file():
+                    raise EditConflictError(f"Cannot update missing file: {rel_path}")
+                cur_text = target.read_text(encoding="utf-8")
             trailing_nl = cur_text.endswith("\n")
             file_lines = cur_text.splitlines()
             for hunk in hunks:

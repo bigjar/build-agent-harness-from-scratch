@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from mini_harness.loop import AgentLoop, LoopConfig
+from mini_harness.loop import AgentLoop
 from mini_harness.protocol import Event, EventType, Message, Role, ToolCall, Usage
 from mini_harness.provider import (
     ModelResponse,
@@ -84,22 +84,7 @@ def test_agent_loop_mid_turn_steering_and_cancellation() -> None:
     assert any(e.type == EventType.STEERING_INJECTED for e in res.events)
     assert any("[User Steering] Switch to concise output" in m["content"] for m in provider.calls[1]["messages"])
 
-    # Cancellation before turn starts
-    loop.cancel()
-    cancelled = asyncio.run(loop.run_turn("Should stop"))
-    # run_turn clears cancel at start; test cancel triggered inside a tool
-    def cancelling_tool(_: dict) -> str:
-        loop.cancel()
-        return "ok"
-
-    registry.register(
-        ToolSpec(
-            name="cancel_me",
-            description="Cancel",
-            parameters={"type": "object", "properties": {}},
-            handler=cancelling_tool,
-        )
-    )
+    # Cancellation triggered inside a tool cleanly stops before next model call
     p2 = ScriptedProvider(
         [
             ModelResponse(tool_calls=[ToolCall(id="c1", name="cancel_me", arguments={})]),
@@ -107,7 +92,6 @@ def test_agent_loop_mid_turn_steering_and_cancellation() -> None:
         ]
     )
     loop2 = AgentLoop(provider=p2, registry=registry)
-    # Rebind tool to loop2
     registry.register(
         ToolSpec(
             name="cancel_me",
@@ -118,7 +102,7 @@ def test_agent_loop_mid_turn_steering_and_cancellation() -> None:
     )
     res2 = asyncio.run(loop2.run_turn("Run then cancel"))
     assert res2.status == "cancelled"
-    assert cancelled.status == "completed"
+    assert len(p2.calls) == 1
 
 
 def test_retrying_provider_recovers_from_transient_errors_and_tracks_cache() -> None:

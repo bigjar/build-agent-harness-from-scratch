@@ -35,9 +35,9 @@ class PrefixRuleEngine:
         ]
 
     def evaluate(self, command: str) -> tuple[ApprovalDecision, str]:
-        # Shell chaining operators bypass naive prefix matching -> force ASK!
-        if any(op in command for op in ("&&", "||", ";", "|", "`", "$(")):
-            return ApprovalDecision.ASK, "compound shell operator requires human review"
+        # Shell chaining, redirection, and newline separators bypass naive prefix matching -> force ASK!
+        if any(op in command for op in ("&&", "||", ";", "|", "`", "$(", ">", "<", "\n", "\r")):
+            return ApprovalDecision.ASK, "compound or redirection shell operator requires human review"
         try:
             tokens = tuple(shlex.split(command))
         except ValueError:

@@ -57,15 +57,18 @@ def test_pruning_compaction_and_jsonl_rollout_fork_rewind(tmp_path: Path) -> Non
         Message(role=Role.USER, content="Now fix it"),
         Message(role=Role.ASSISTANT, content="", tool_calls=[ToolCall("c2", "edit_file", {})]),
         Message(role=Role.TOOL, content="OK updated auth.py", tool_call_id="c2", name="edit_file"),
+        Message(role=Role.DEVELOPER, content="<active_plan>Step 2</active_plan>", metadata={"volatile": True}),
     ]
     pruned, saved = prune_old_tool_outputs(msgs, keep_recent_tool_messages=1, min_chars_to_prune=100)
     assert saved > 500
     assert "[Pruned verbose output" in pruned[3].content
-    assert pruned[-1].content == "OK updated auth.py"
+    assert pruned[-2].content == "OK updated auth.py"
 
     compacted, report = compact_history(msgs, keep_recent_messages=3)
     assert report.after_tokens < report.before_tokens
     assert any("<compacted_history>" in m.content for m in compacted)
+    # Volatile developer tail must stay at the very end, never hoisted into static prefix!
+    assert compacted[-1].metadata.get("volatile") is True
     # Never orphan a TOOL message right after summary
     for i, m in enumerate(compacted):
         if m.role == Role.TOOL:

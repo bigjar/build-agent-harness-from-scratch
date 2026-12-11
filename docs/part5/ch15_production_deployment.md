@@ -60,8 +60,8 @@ flowchart LR
 | **`balanced`（主力均衡档）** | 常规功能开发、常规 Bug 修复、单测编写（覆盖 ~80% 主循环步数） | `medium` | 性价比与代码能力最佳平衡点 |
 | **`deep_reasoning`（深度推理档）** | 架构方案设计、安全审计、以及**连续失败 $\ge 2$ 次自动升级（Escalation）** | `high` | 专治疑难杂症，绝不让弱模型在死胡同里白烧 20 步 |
 
-> [!TIP]
-> **切忌在同一个活跃对话主循环里每步频繁来回切换底层模型！** 因为不同模型的 Tokenizer 与 KV Cache 互不共享，频繁换模型会击穿第 3 章辛苦攒下的 Prompt Cache。正确做法是：**按会话/子任务粒度路由**（例如主循环稳定跑在 `balanced`，后台 Compaction 和独立只读 Subagent 跑在 `fast`，遇到连败升级或疑难规划切换至 `deep_reasoning`）。
+!!! tip "切忌在同一个活跃对话主循环里每步频繁来回切换底层模型"
+    因为不同模型的 Tokenizer 与 KV Cache 互不共享，频繁换模型会击穿第 3 章辛苦攒下的 Prompt Cache。正确做法是：**按会话/子任务粒度路由**（例如主循环稳定跑在 `balanced`，后台 Compaction 和独立只读 Subagent 跑在 `fast`，遇到连败升级或疑难规划切换至 `deep_reasoning`）。
 
 ---
 

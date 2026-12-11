@@ -34,8 +34,10 @@ def test_sandbox_rules_argv_and_injection_guard(tmp_path: Path) -> None:
     engine = PrefixRuleEngine()
     assert engine.evaluate("git status")[0] == ApprovalDecision.ALLOW
     assert engine.evaluate("rm -rf build")[0] == ApprovalDecision.DENY
-    # Compound operator cannot sneak past prefix allowlist!
+    # Compound, redirection, and newline separators cannot sneak past prefix allowlist!
     assert engine.evaluate("git status && rm -rf /")[0] == ApprovalDecision.ASK
+    assert engine.evaluate("git status > /tmp/out")[0] == ApprovalDecision.ASK
+    assert engine.evaluate("git status\nrm -rf /")[0] == ApprovalDecision.ASK
 
     profile = SandboxProfile(workspace_root=tmp_path, allow_network=False)
     assert profile.is_write_allowed(tmp_path / "src/a.py")

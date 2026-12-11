@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import time
@@ -84,7 +84,17 @@ def compact_history(
 ) -> tuple[list[Message], CompactionReport]:
     """Tier-2 semantic compaction: fold older conversation span into a structured checkpoint."""
     before_tok = sum(estimate_tokens(m.content) for m in messages)
-    pinned = [m for m in messages if m.role in (Role.SYSTEM, Role.DEVELOPER)]
+    # Keep only static prefix SYSTEM/DEVELOPER messages pinned; never hoist volatile tail messages!
+    pinned = [
+        m
+        for m in messages
+        if m.role in (Role.SYSTEM, Role.DEVELOPER) and not m.metadata.get("volatile")
+    ]
+    volatile_tail = [
+        m
+        for m in messages
+        if m.role in (Role.SYSTEM, Role.DEVELOPER) and m.metadata.get("volatile")
+    ]
     body = [m for m in messages if m.role not in (Role.SYSTEM, Role.DEVELOPER)]
 
     if len(body) <= keep_recent_messages:
@@ -103,7 +113,7 @@ def compact_history(
         content=summary,
         metadata={"compaction_checkpoint": True, "folded_count": len(older)},
     )
-    new_msgs = pinned + [summary_msg] + recent
+    new_msgs = pinned + [summary_msg] + recent + volatile_tail
     after_tok = sum(estimate_tokens(m.content) for m in new_msgs)
     return new_msgs, CompactionReport(
         before_tokens=before_tok,

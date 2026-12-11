@@ -55,8 +55,8 @@ flowchart TD
 - **`caution`（提级审批）**：涉及 `sudo`、`chmod`、`chown`、`git push` 等提权或外部副作用命令，转交人工确认（HITL）；
 - **`safe`（常规命令）**：普通测试、构建、只读检查命令，进入受控执行流程。
 
-> [!WARNING]
-> **静态正则只是“第一道快速防线”，绝不能替代 OS 级沙箱！** 因为 Shell 语法极其灵活（变量展开、base64 解码执行、Python 一行脚本删文件都可以绕过纯正则）。真正的安全底线必须由第 10 章的 **OS 沙箱（Seatbelt / Bubblewrap）+ 审批策略** 共同构筑纵深防御。
+!!! warning "静态正则只是第一道防线，绝不能替代 OS 级沙箱"
+    Shell 语法极其灵活（变量展开、base64 解码执行、Python 一行脚本删文件都可以绕过纯正则）。真正的安全底线必须由第 10 章的 **OS 沙箱（Seatbelt / Bubblewrap）+ 审批策略** 共同构筑纵深防御。
 
 ---
 
@@ -67,18 +67,26 @@ flowchart TD
 ### 1. 强超时保护与状态标注
 
 ```python
+proc = await asyncio.create_subprocess_shell(
+    command,
+    cwd=str(self.cwd),
+    stdout=asyncio.subprocess.PIPE,
+    stderr=asyncio.subprocess.PIPE,
+    start_new_session=(os.name == "posix"),
+)
 timed_out = False
 try:
     out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
 except asyncio.TimeoutError:
     timed_out = True
-    proc.kill()
+    if os.name == "posix" and proc.pid:
+        os.killpg(proc.pid, signal.SIGKILL)
+    else:
+        proc.kill()
     out_b, err_b = await proc.communicate()
 ```
 
-注意一个关键工程细节：超时后**先 `proc.kill()`，再重新 `await proc.communicate()` 收尸并捞出超时前已经打印的部分日志**！很多时候命令卡死的原因就写在最后两行 stdout 里（比如 `Waiting for database on port 5432...`），捞出这段残余输出喂给模型，模型一眼就能明白为什么超时。
-
-> 在 Linux / macOS 生产实现中，建议创建子进程时开启独立进程组（`start_new_session=True`），超时时用 `os.killpg(pgid, signal.SIGKILL)` 杀死整个子进程树，防止 `sh -c "python3 worker.py"` 只杀掉了父壳 `sh` 而留下孤儿子进程继续占端口、吃 CPU。
+注意两个关键工程细节：第一，创建子进程时开启独立进程组（`start_new_session=True`），超时时用 `os.killpg(proc.pid, signal.SIGKILL)` 一次性清理整棵子进程树，防止 `sh -c "python3 worker.py"` 只杀掉父壳 `sh` 而留下孤儿子进程继续占端口；第二，杀进程后**重新 `await proc.communicate()` 收尸并捞出超时前已经打印的部分日志**——很多时候命令卡死的原因就写在最后两行 stdout 里（比如 `Waiting for database on port 5432...`），喂回模型就能一眼看清根因。
 
 ### 2. 大输出落盘摘要（Spill-to-Disk）
 

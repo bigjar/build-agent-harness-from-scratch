@@ -45,7 +45,7 @@ flowchart TD
 
 如果让你在本地调试 `apply_patch` 的一个边缘异常或 `ContextAssembler` 的缓存回归，你最希望拥有什么能力？**像 VCR 录像机一样，录下一次真实 LLM 交互的磁带（Cassette），之后 100% 离线、零延迟、零费用地无限次精确回放！**
 
-在 [`code/mini_harness/observability.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/observability.py) 中，`RecordReplayProvider` 用不到 70 行代码实现了这个神级装饰器，并且附带了一个极有威力的**提示词漂移检测（Prompt Drift Fingerprinting）**：
+在 [`code/mini_harness/observability.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/observability.py) 中，`RecordReplayProvider` 用约 90 行代码实现了这个神级装饰器，并且附带了一个极有威力的**提示词漂移检测（Prompt Drift Fingerprinting）**：
 
 ```python
 @staticmethod

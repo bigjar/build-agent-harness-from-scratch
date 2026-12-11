@@ -62,8 +62,8 @@ hits = lazy.search("issues")          # -> ["mcp__github__list_issues"]
 lazy.activate(hits, registry)         # 按需激活，首轮上下文节省 95%+ 工具 Schema Token！
 ```
 
-> [!TIP]
-> **对 KV Cache 的细节保护**：如果你非常在意激活动态工具导致前缀变化，生产级 Harness 还有一种更巧妙的做法——**“固定元调用器模式（Fixed Meta-Invoker）”**：活跃工具列表里永远只放 `search_mcp_tools` 和 `call_mcp_tool(server, tool_name, arguments)` 两个不变的静态工具，完整 Schema 通过 `read_file` 或 `search_mcp_tools` 作为普通工具返回放进对话尾部！这样**前缀工具列表从头到尾 1 字节都不变，KV Cache 命中率 100% 零损耗**！
+!!! tip "对 KV Cache 的细节保护：固定元调用器模式"
+    如果你非常在意激活动态工具导致前缀变化，生产级 Harness 还有一种更巧妙的做法——**“固定元调用器模式（Fixed Meta-Invoker）”**：活跃工具列表里永远只放 `search_mcp_tools` 和 `call_mcp_tool(server, tool_name, arguments)` 两个不变的静态工具，完整 Schema 通过 `read_file` 或 `search_mcp_tools` 作为普通工具返回放进对话尾部！这样**前缀工具列表从头到尾 1 字节都不变，KV Cache 命中率 100% 零损耗**。
 
 ---
 

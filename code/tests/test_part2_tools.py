@@ -73,6 +73,10 @@ def test_editing_search_replace_and_transactional_apply_patch(tmp_path: Path) ->
     assert "   1 | def greet(name):" in numbered
     assert "app.py:2:" in grep_workspace(tmp_path, r"return 'hi '")
 
+    # Empty old_text must be rejected cleanly
+    with pytest.raises(EditConflictError):
+        search_and_replace(tmp_path, "app.py", "", "oops")
+
     # Optimistic digest conflict detection
     with pytest.raises(EditConflictError):
         search_and_replace(tmp_path, "app.py", "hi", "hello", expected_digest="deadbeef")

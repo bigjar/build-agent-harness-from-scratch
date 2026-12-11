@@ -95,7 +95,7 @@ class Event:
 
 ## 2.3 从 0 实现：`AgentLoop` 的四个关键机制
 
-来看 [`code/mini_harness/loop.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/loop.py) 的核心实现逻辑，它不到 150 行，却具备生产级循环的四个核心能力：
+来看 [`code/mini_harness/loop.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/loop.py) 的核心实现逻辑，它仅约 200 行，却具备生产级循环的四个核心能力：
 
 ### 机制 1：协作式取消（Cooperative Cancellation）
 
@@ -176,7 +176,7 @@ PYTHONPATH=code pytest code/tests/test_part1_core.py -v
 | **并发与队列** | 单 Turn 串行 + `_steering_queue` | 支持多会话线程、Turn 排队、运行中中断重排与优雅退出 | 支持后台 Subagent 通知唤醒主循环 + 用户消息排队 |
 | **状态恢复** | 内存 `self.history` | 每条事件实时同步落盘 JSONL Rollout，崩溃秒级恢复 | 会话持久化到本地 transcript，支持 `--resume` |
 
-尽管工程体量相差百倍，但你会发现它们的核心骨架与本章这 150 行 `AgentLoop` 完全同构：**核心只维护「消息历史 + 事件流 + 状态机边界」，一切渲染、网络、存储都通过事件订阅挂在外面。**
+尽管工程体量相差百倍，但你会发现它们的核心骨架与本章这 ~200 行 `AgentLoop` 完全同构：**核心只维护「消息历史 + 事件流 + 状态机边界」，一切渲染、网络、存储都通过事件订阅挂在外面。**
 
 ---
 

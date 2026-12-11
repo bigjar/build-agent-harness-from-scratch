@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
+import signal
 import time
 import uuid
 
@@ -106,13 +108,20 @@ class ShellExecutor:
             cwd=str(self.cwd),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=(os.name == "posix"),
         )
         timed_out = False
         try:
             out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
         except asyncio.TimeoutError:
             timed_out = True
-            proc.kill()
+            if os.name == "posix" and proc.pid:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                proc.kill()
             out_b, err_b = await proc.communicate()
 
         dur = int((time.monotonic() - t0) * 1000)
