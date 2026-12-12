@@ -160,4 +160,8 @@ git worktree remove --force ../repo-wt-worker-a
 3. **没有最大互审轮次限制（`max_review_rounds`）**：把 Coder Agent 和 Reviewer Agent 接成闭环却不设轮次上限，是生产中最容易烧出天价账单的多 Agent 事故之一；超过 3 轮未收敛必须强制升级裁决。
 4. **把父 Agent 50,000 Token 的完整历史原样复制给每个子 Agent**：彻底毁掉“上下文隔离”价值且让费用乘以 $N$ 倍。永远通过“精炼 Brief + 确定性落盘 Artifact”交接。
 
+### 本章动手实验
+1. 运行 `PYTHONPATH=code pytest code/tests/test_part4_safety.py -k "subagent or task_board" -v`，重点观察 `test_shared_task_board_leases_dag_and_stall_monitor` 中：当 `worker-1` 认领 `t_schema` 后，`t_overlap` 如何因 `api/schema.py` 路径租约冲突被硬拦截，释放后如何同时解锁 `t_backend`，以及 `StallMonitor` 如何一次性揪出超时停滞、互审乒乓与团队预算超标；
+2. 思考题：如果两个任务分别声明租用 `api/v1/` 和 `api/v1/auth.py`，我们的 `SharedTaskBoard._paths_overlap` 能正确拦住吗？如果遇到带 `./api/v1` 或 `api//v1` 的非规范路径呢？（提示：用 `PurePosixPath` 先做路径归一化！）
+
 至此，第四篇「安全沙箱、扩展生态与多智能体协同」全部落成！最后一块拼图在于看不见的生产工程基建——下一篇，我们进入 **可观测与离线回放、Evals 与 RLVR 飞轮、多端部署，以及全书压轴实战：打造属于你的 7×24 私人云端 Agent**。

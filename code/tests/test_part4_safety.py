@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,25 @@ def test_skills_hooks_mcp_and_lazy_tool_loading() -> None:
     lazy.activate(hits, reg)
     res = asyncio.run(reg.execute_one(ToolCall("m1", "mcp__github__list_issues", {"repo": "demo"})))
     assert res.ok and res.output == "issues for demo"
+
+    # Real MCP JSON-RPC 2.0 wire handshake: initialize -> tools/list -> tools/call
+    init_resp = json.loads(srv.handle_jsonrpc_line(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"})))
+    assert init_resp["result"]["serverInfo"]["name"] == "github"
+    list_resp = json.loads(srv.handle_jsonrpc_line(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})))
+    assert list_resp["result"]["tools"][0]["name"] == "list_issues"
+    call_resp = json.loads(
+        srv.handle_jsonrpc_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "list_issues", "arguments": {"repo": "demo"}},
+                }
+            )
+        )
+    )
+    assert call_resp["result"]["content"][0]["text"] == "issues for demo"
 
 
 def test_subagent_fanout_isolation_and_worktree_plan(tmp_path: Path) -> None:

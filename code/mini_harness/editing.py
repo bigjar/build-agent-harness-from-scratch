@@ -111,12 +111,13 @@ def search_and_replace(
 class PatchHunk:
     old_lines: list[str]
     new_lines: list[str]
+    anchor: str = ""  # Optional @@ header hint (e.g. 'def greet(name):')
 
 
-def _parse_mini_patch(patch_text: str) -> list[tuple[str, str, list[PatchHunk]]]:
-    """Parse Codex-style *** Begin Patch / *** Update File / *** Add File / *** Delete File blocks."""
+def _parse_mini_patch(patch_text: str) -> list[tuple[str, str, list[PatchHunk], str | None]]:
+    """Parse Codex-style *** Begin Patch / Update / Add / Delete / Move to blocks."""
     lines = patch_text.splitlines()
-    ops: list[tuple[str, str, list[PatchHunk]]] = []
+    ops: list[tuple[str, str, list[PatchHunk], str | None]] = []
     i = 0
     while i < len(lines):
         line = lines[i].strip()
@@ -130,24 +131,30 @@ def _parse_mini_patch(patch_text: str) -> list[tuple[str, str, list[PatchHunk]]]
             while i < len(lines) and not lines[i].startswith("*** "):
                 added.append(lines[i][1:] if lines[i].startswith("+") else lines[i])
                 i += 1
-            ops.append(("add", path, [PatchHunk(old_lines=[], new_lines=added)]))
+            ops.append(("add", path, [PatchHunk(old_lines=[], new_lines=added)], None))
         elif line.startswith("*** Delete File: "):
             path = line.removeprefix("*** Delete File: ").strip()
-            ops.append(("delete", path, []))
+            ops.append(("delete", path, [], None))
             i += 1
         elif line.startswith("*** Update File: "):
             path = line.removeprefix("*** Update File: ").strip()
             i += 1
+            move_to: str | None = None
+            if i < len(lines) and lines[i].startswith("*** Move to: "):
+                move_to = lines[i].removeprefix("*** Move to: ").strip()
+                i += 1
             hunks: list[PatchHunk] = []
             cur_old: list[str] = []
             cur_new: list[str] = []
+            cur_anchor = ""
             in_hunk = False
             while i < len(lines) and not lines[i].startswith("*** "):
                 raw = lines[i]
                 if raw.startswith("@@"):
                     if in_hunk:
-                        hunks.append(PatchHunk(cur_old, cur_new))
+                        hunks.append(PatchHunk(cur_old, cur_new, cur_anchor))
                         cur_old, cur_new = [], []
+                    cur_anchor = raw[2:].strip()
                     in_hunk = True
                 elif raw.startswith(" "):
                     in_hunk = True
@@ -161,30 +168,33 @@ def _parse_mini_patch(patch_text: str) -> list[tuple[str, str, list[PatchHunk]]]
                     cur_new.append(raw[1:])
                 i += 1
             if in_hunk:
-                hunks.append(PatchHunk(cur_old, cur_new))
-            ops.append(("update", path, hunks))
+                hunks.append(PatchHunk(cur_old, cur_new, cur_anchor))
+            ops.append(("update", path, hunks, move_to))
         else:
             raise EditConflictError(f"Unrecognized patch directive: {lines[i]}")
     return ops
 
 
-def _find_hunk_index(file_lines: list[str], needle: list[str]) -> int:
-    """Three-tier matcher: exact -> rstrip whitespace -> strip indentation."""
+def _find_hunk_index(file_lines: list[str], needle: list[str], *, start: int = 0) -> int:
+    """Three-tier matcher starting from forward cursor `start`: exact -> rstrip -> strip."""
     n = len(needle)
     if n == 0:
-        return 0
+        return start
+    if n > len(file_lines):
+        raise EditConflictError(f"Patch hunk ({n} lines) is longer than target file ({len(file_lines)} lines).")
+    begin = min(start, max(0, len(file_lines) - n))
     # Pass 1: exact match
-    for idx in range(len(file_lines) - n + 1):
+    for idx in range(begin, len(file_lines) - n + 1):
         if file_lines[idx : idx + n] == needle:
             return idx
     # Pass 2: trailing whitespace tolerant
     needle_r = [s.rstrip() for s in needle]
-    for idx in range(len(file_lines) - n + 1):
+    for idx in range(begin, len(file_lines) - n + 1):
         if [s.rstrip() for s in file_lines[idx : idx + n]] == needle_r:
             return idx
     # Pass 3: surrounding whitespace tolerant
     needle_s = [s.strip() for s in needle]
-    for idx in range(len(file_lines) - n + 1):
+    for idx in range(begin, len(file_lines) - n + 1):
         if [s.strip() for s in file_lines[idx : idx + n]] == needle_s:
             return idx
     raise EditConflictError(f"Could not locate patch hunk starting with: {needle[0]!r}")
@@ -200,7 +210,7 @@ def apply_patch(root: Path, patch_text: str) -> str:
     staged_writes: dict[Path, str | None] = {}
     summary: list[str] = []
 
-    for kind, rel_path, hunks in ops:
+    for kind, rel_path, hunks, move_to in ops:
         target = _resolve_within(root, rel_path)
         if kind == "add":
             staged_writes[target] = "\n".join(hunks[0].new_lines) + "\n"
@@ -221,18 +231,34 @@ def apply_patch(root: Path, patch_text: str) -> str:
                 cur_text = target.read_text(encoding="utf-8")
             trailing_nl = cur_text.endswith("\n")
             file_lines = cur_text.splitlines()
+            cursor = 0
             for hunk in hunks:
-                pos = _find_hunk_index(file_lines, hunk.old_lines)
+                # If @@ anchor header is given (e.g. '@@ def foo():'), jump cursor past it first
+                if hunk.anchor:
+                    for a_idx in range(cursor, len(file_lines)):
+                        if hunk.anchor in file_lines[a_idx]:
+                            cursor = a_idx
+                            break
+                pos = _find_hunk_index(file_lines, hunk.old_lines, start=cursor)
                 file_lines = (
                     file_lines[:pos] + hunk.new_lines + file_lines[pos + len(hunk.old_lines) :]
                 )
-            staged_writes[target] = "\n".join(file_lines) + ("\n" if trailing_nl else "")
-            summary.append(f"M {rel_path}")
+                cursor = pos + len(hunk.new_lines)
+            new_content = "\n".join(file_lines) + ("\n" if trailing_nl else "")
+            if move_to:
+                dest = _resolve_within(root, move_to)
+                staged_writes[target] = None
+                staged_writes[dest] = new_content
+                summary.append(f"R {rel_path} -> {move_to}")
+            else:
+                staged_writes[target] = new_content
+                summary.append(f"M {rel_path}")
 
     # Phase 2: commit atomically after every hunk validated
     for path, content in staged_writes.items():
         if content is None:
-            path.unlink()
+            if path.exists():
+                path.unlink()
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")

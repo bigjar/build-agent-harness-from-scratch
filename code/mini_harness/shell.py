@@ -11,6 +11,48 @@ import signal
 import time
 import uuid
 
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+SAFE_INHERITED_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TMPDIR")
+NON_INTERACTIVE_ENV_OVERRIDES = {
+    "CI": "true",
+    "PAGER": "cat",
+    "GIT_PAGER": "cat",
+    "GIT_TERMINAL_PROMPT": "0",
+    "NO_COLOR": "1",
+}
+
+
+def strip_ansi_and_progress(text: str) -> str:
+    """Remove ANSI color escapes and collapse carriage-return (`\\r`) progress bars.
+
+    Prevents tools like pip/cargo/docker from inflating 5 real lines into 2,000
+    token-wasting progress frames.
+    """
+    no_ansi = ANSI_ESCAPE_RE.sub("", text).replace("\r\n", "\n")
+    cleaned_lines: list[str] = []
+    for raw_line in no_ansi.split("\n"):
+        # Carriage returns overwrite the current terminal line; keep only the final frame
+        if "\r" in raw_line:
+            parts = [p for p in raw_line.split("\r") if p]
+            cleaned_lines.append(parts[-1] if parts else "")
+        else:
+            cleaned_lines.append(raw_line)
+    return "\n".join(cleaned_lines)
+
+
+def build_safe_shell_env(
+    source_env: dict[str, str] | None = None,
+    *,
+    extra_allow: tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Allowlist-only child environment builder (prevents leaking AWS/OpenAI/GitHub keys)."""
+    src = source_env if source_env is not None else dict(os.environ)
+    allowed = set(SAFE_INHERITED_ENV_KEYS) | set(extra_allow)
+    env = {k: v for k, v in src.items() if k in allowed}
+    env.update(NON_INTERACTIVE_ENV_OVERRIDES)
+    return env
+
+
 DANGEROUS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-rf\b"), "recursive force delete"),
     (re.compile(r"\bgit\s+push\s+.*--force\b|\bgit\s+reset\s+--hard\b"), "destructive git history op"),
@@ -106,6 +148,7 @@ class ShellExecutor:
         proc = await asyncio.create_subprocess_shell(
             command,
             cwd=str(self.cwd),
+            env=build_safe_shell_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=(os.name == "posix"),
@@ -125,8 +168,8 @@ class ShellExecutor:
             out_b, err_b = await proc.communicate()
 
         dur = int((time.monotonic() - t0) * 1000)
-        stdout_raw = out_b.decode("utf-8", errors="replace")
-        stderr_raw = err_b.decode("utf-8", errors="replace")
+        stdout_raw = strip_ansi_and_progress(out_b.decode("utf-8", errors="replace"))
+        stderr_raw = strip_ansi_and_progress(err_b.decode("utf-8", errors="replace"))
         stdout_s, spilled_out = _spill_if_large(
             stdout_raw,
             max_inline_chars=self.max_inline_chars,

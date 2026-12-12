@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import json
 from typing import Any
 
 from .protocol import ToolCall, ToolResult
@@ -124,6 +125,39 @@ class InMemoryMCPServer:
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
         return self._handlers[name](arguments)
+
+    def handle_jsonrpc_line(self, raw_line: str) -> str:
+        """Process one STDIO/HTTP MCP JSON-RPC 2.0 request line (`initialize`, `tools/list`, `tools/call`)."""
+        req = json.loads(raw_line)
+        req_id = req.get("id")
+        method = req.get("method")
+        params = req.get("params") or {}
+        if method == "initialize":
+            result: dict[str, Any] = {
+                "protocolVersion": "2025-03-26",
+                "serverInfo": {"name": self.name, "version": "0.1.0"},
+                "capabilities": {"tools": {}},
+            }
+        elif method == "tools/list":
+            result = {
+                "tools": [
+                    {
+                        "name": t.name,
+                        "description": t.description,
+                        "inputSchema": t.input_schema,
+                    }
+                    for t in self.list_tools()
+                ]
+            }
+        elif method == "tools/call":
+            out = self.call_tool(params["name"], params.get("arguments") or {})
+            result = {"content": [{"type": "text", "text": out}], "isError": False}
+        else:
+            return json.dumps(
+                {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown method: {method}"}},
+                ensure_ascii=False,
+            )
+        return json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}, ensure_ascii=False)
 
 
 class LazyToolIndex:

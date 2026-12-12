@@ -183,6 +183,14 @@ WantedBy=multi-user.target
 3. **没有配置 `BudgetCircuitBreaker` 就上线定时任务**：一条配错的 Webhook 循环或死循环 Cron 足以在一夜之间刷爆个人信用卡。预算熔断器必须是私人云端上线前的硬前置条件。
 4. **把所有个人仓库塞进同一个工作目录和同一份 `memory.json`**：很快就会把公司业务代码规范和个人开源项目习惯搅成一锅粥。坚持按 `project` 维度隔离工作区、策略与项目记忆。
 
+### 本章动手实验：完整重演一次“凌晨 2 点挂起 → 早上 8:30 手机放行”
+1. 运行 `PYTHONPATH=code pytest code/tests/test_part5_prod.py -k test_personal_cloud -v`，逐行对照测试验证四道核心机制：
+   - 恒定时间 `HMAC-SHA256` Webhook 验签拦截伪造请求；
+   - `TriggerDeduplicator` 挡住重复投递的 `gh-42` 事件；
+   - `BudgetCircuitBreaker` 在连续花费逼近小时上限时强硬阻断夜间 Cron；
+   - `SuspendedApprovalStore` 在进程重启 6 小时后从磁盘重载审批单，手机批准一次即放行，二次重放立刻报 `already resolved`，过期工单立刻报 `expired`！
+2. 实战挑战：结合第 15 章的 `HarnessServer` 与本章的 `SuspendedApprovalStore`，在家里常开的电脑或一台 5 美元 VPS 上部署一个只监听 `127.0.0.1` 的私人守护进程，配合 Tailscale 或零公网端口隧道，在手机上给自己的测试仓库远程派发第一个夜间修 Bug 任务！
+
 ---
 
 ## 全书终章结语：造完“大脑”、“躯干”与“7×24 私人云端分身”之后
