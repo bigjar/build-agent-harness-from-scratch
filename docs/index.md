@@ -48,10 +48,11 @@ flowchart LR
 | | [第 9 章](part3/ch09_memory_retrieval.md) | 分层记忆、Agentic Search 与防污染 | `mini_harness/memory.py` |
 | **第四篇：安全沙箱、扩展与多智能体** | [第 10 章](part4/ch10_sandbox_approval.md) | HITL 审批、Prefix 规则、OS 沙箱与注入防护 | `mini_harness/sandbox.py` |
 | | [第 11 章](part4/ch11_mcp_skills_hooks.md) | MCP / Skills / Hooks 分工与工具懒加载 | `mini_harness/extensions.py` |
-| | [第 12 章](part4/ch12_multi_agent.md) | Subagent 上下文隔离、Worktree 与 Swarm 边界 | `mini_harness/multi_agent.py` |
+| | [第 12 章](part4/ch12_multi_agent.md) | 多智能体协同：Subagent、任务图租约、Worktree 与守望器 | `mini_harness/multi_agent.py` |
 | **第五篇：可观测、评测与生产落地** | [第 13 章](part5/ch13_trace_replay.md) | Trace 账本、Record/Replay 与死循环熔断 | `mini_harness/observability.py` |
 | | [第 14 章](part5/ch14_evals_flywheel.md) | Evals 体系、Pass@k 与 RLVR/GRPO 轨迹飞轮 | `mini_harness/evals.py` |
 | | [第 15 章](part5/ch15_production_deployment.md) | Client-Server 多端协议、云端执行与模型路由 | `mini_harness/server.py` |
+| | [第 16 章](part5/ch16_personal_cloud_agent.md) | 私人云端 Agent：7×24 常驻、远程异步审批与数据主权 | `mini_harness/personal_cloud.py` |
 | **附录** | [附录 A](appendix/appendix_a_pitfalls.md) | 高频生产故障排坑与反模式手册 | `code/tests/` |
 | | [附录 B](appendix/appendix_b_architecture_matrix.md) | 主流工业级 Harness 架构对比矩阵 | — |
 

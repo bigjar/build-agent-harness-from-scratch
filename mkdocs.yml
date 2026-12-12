@@ -100,11 +100,12 @@ nav:
   - 第四篇：安全沙箱、扩展生态与多智能体协同:
       - 第 10 章：纵深防御——OS 沙箱、权限策略与人机审批（HITL）: part4/ch10_sandbox_approval.md
       - 第 11 章：可扩展体系——MCP、Skills、Hooks 与插件化: part4/ch11_mcp_skills_hooks.md
-      - 第 12 章：多智能体编排——Subagent、Worktree 隔离与协同边界: part4/ch12_multi_agent.md
+      - 第 12 章：多智能体协同——Subagent、任务图租约、Worktree 隔离与防内耗守望: part4/ch12_multi_agent.md
   - 第五篇：可观测性、评测体系与生产落地:
       - 第 13 章：Trace、成本账本与确定性回放调试（Record & Replay）: part5/ch13_trace_replay.md
       - 第 14 章：Harness 评测工程（Evals）与数据飞轮: part5/ch14_evals_flywheel.md
       - 第 15 章：产品形态与工程部署——TUI、IDE、Cloud 与远程执行: part5/ch15_production_deployment.md
+      - 第 16 章：私人云端 Agent——7×24 常驻架构、远程异步审批与数据主权: part5/ch16_personal_cloud_agent.md
   - 附录:
       - 附录 A：Agent Harness 排坑与反模式手册: appendix/appendix_a_pitfalls.md
       - 附录 B：主流工业级 Harness 架构对比矩阵: appendix/appendix_b_architecture_matrix.md

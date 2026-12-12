@@ -61,13 +61,13 @@ flowchart TD
     Obs -.->|"失败轨迹与奖励信号"| Loop
 ```
 
-本书的五篇十五章，正是严格按照这六大支柱自底向上搭建的：
+本书的五篇十六章，正是严格按照这六大支柱自底向上搭建的：
 
 1. **第一篇（第 1–3 章）——心脏与血管**：搭建事件流驱动的异步 `AgentLoop`（支持运行中 Steering 引导与协作取消）、统一 `ModelProvider` 抽象、指数退避重试，并把 **Prompt Cache 前缀稳定性** 作为第一性工程指标立下来。
 2. **第二篇（第 4–6 章）——手脚与感官**：打造高信噪比的 **ACI（Agent-Computer Interface）**，实现只读并行/写入串行批调度、带乐观锁与三层模糊匹配的事务性 `apply_patch`，以及带静态风控与大日志落盘的 Shell/PTY 执行引擎。
 3. **第三篇（第 7–9 章）——工作记忆与长期记忆**：用分层 `ContextAssembler` 隔离静态前缀与动态环境尾注；用两级压缩（Tool Pruning + Semantic Compaction）和 JSONL Rollout 实现 Resume / Fork / Rewind 时间旅行；搭建抗投毒的分层长期记忆。
 4. **第四篇（第 10–12 章）——护栏、外挂与分身**：实现审批规则引擎 + macOS Seatbelt / Linux Bubblewrap 沙箱 + 间接注入扫描；厘清 **MCP、Skills、Hooks** 三者的正交职责并用懒加载治理工具爆炸；构建上下文隔离的 Subagent 与 Git Worktree 协同。
-5. **第五篇（第 13–15 章）——显微镜、考场与生产线**：建立 Trace 账本、Record/Replay 离线确定性调试与死循环熔断；搭建 SWE-bench 范式 Evals 并导出 RLVR/GRPO 轨迹反哺模型后训练；最后用 Client-Server JSON-RPC 协议把同一套内核同时驱动 CLI、IDE、Web 与云端异步任务。
+5. **第五篇（第 13–16 章）——显微镜、考场、生产线与 7×24 私人云端**：建立 Trace 账本、Record/Replay 离线确定性调试与死循环熔断；搭建 SWE-bench 范式 Evals 并导出 RLVR/GRPO 轨迹反哺模型后训练；用 Client-Server JSON-RPC 协议驱动多端与云端任务，并在终章亲手组装出完全归你所有的 7×24 私人云端 Agent。
 
 ---
 

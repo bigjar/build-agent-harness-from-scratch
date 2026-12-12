@@ -1,4 +1,4 @@
-# 第 12 章：多智能体编排——Subagent、Worktree 隔离与协同边界
+# 第 12 章：多智能体协同——Subagent、任务图租约、Worktree 隔离与防内耗守望
 
 > **本章配套源码**：[code/mini_harness/multi_agent.py](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) · [code/tests/test_part4_safety.py](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/tests/test_part4_safety.py)
 
@@ -6,130 +6,158 @@
 
 ## 引子：为什么“拉一个 6 人 Agent 群聊”往往比单个 Agent 更慢、更贵、还更差？
 
-多智能体（Multi-Agent）是 AI 领域最容易让人产生架构错觉的方向之一。很多团队刚做出单 Agent，就迫不及待地按人类公司组织架构设计了一套“产品经理 Agent + 架构师 Agent + 后端 Agent + 前端 Agent + 测试 Agent + 评审 Agent”六角色流水线。
+多智能体（Multi-Agent）是 AI 工程里最容易让人产生架构幻觉的领域。很多团队刚跑通单 Agent，就迫不及待地照搬人类公司组织架构，拉起一个“产品经理 Agent + 架构师 Agent + 后端 Agent + 前端 Agent + 测试 Agent + 评审 Agent”六角色群聊。
 
 上线跑了一周，复盘数据惨不忍睹：
 
-1. **Token 账单暴涨 5 倍**：每个子 Agent 都要重新读一遍代码库、各自冷启动一套系统提示词，还互相传了一大堆冗长客套话；
-2. **传话筒信息失真（Telephone Game）**：架构师 Agent 漏说了一个边界条件，后端 Agent 按脑补写了实现，测试 Agent 按另一个脑补写了单测，结果两个互相吹捧“通过”的代码合在一起根本跑不起来；
-3. **并行写文件互相覆盖**：两个 Worker Agent 在同一个工作目录同时编辑 `routes.py` 和 `package.json`，后写完的把先写完的改动覆盖得无影无踪！
+1. **Token 账单暴涨 5 倍**：每个子 Agent 都要重新读一遍代码库、各自冷启动系统提示词，还在群里互发了一大堆礼貌客套话；
+2. **传话筒信息失真（Telephone Game）**：架构师漏说一个边界条件，后端按脑补写了实现，测试按另一个脑补写了断言，两个互相称赞“LGTM”的模块拼到一起根本编译不过；
+3. **并行写文件互相覆盖**：两个 Worker 在同一个工作目录同时编辑 `routes.py` 和 `schema.py`，后写完的把先写完的改动覆盖得无影无踪；
+4. **死锁与无限互审内耗**：Reviewer 挑了一个风格小刺 → Coder 改了一版 → Reviewer 又嫌命名不够优雅 → Coder 再改……两个模型来回互相客套了 14 轮，直接烧光整日配额却没合入一行代码！
 
-多智能体的黄金法则其实无比克制：**能用一个干净的单 Agent 做好的事，绝不要拆多 Agent；只有当你真正需要“上下文隔离、权限隔离、并行吞吐或独立工作区”这四个刚需之一时，才引入 Subagent。**
+多智能体工程的第一性原则极其克制：
+
+> **能用一个干净的单 Agent 做好的事，绝不要拆多 Agent；只有当你真正需要「上下文隔离、最小权限隔离、并行吞吐或独立工作区」这四个刚需之一时，才引入多 Agent——而且协同必须建在确定性协调原语（任务图、路径租约、工件交接、停滞守望器）之上，而不是靠模型在群里自由聊天。**
 
 ---
 
-## 12.1 什么时候该拆 Subagent？一张清晰的决策卡
+## 12.1 什么时候该拆多 Agent？一张清晰的决策卡
 
 | 场景 | 推荐方案 | 核心原因 |
 | :--- | :--- | :--- |
 | 定位并修复单个明确模块里的 Bug | **单 Agent** | 共享完整上下文与 KV Cache，零沟通损耗，最快最省 |
-| 需要在大型仓库里翻阅 30 个文件做前期调研 | **只读 Subagent（Researcher）** | **上下文隔离**！30 个文件的翻找噪音留在子 Agent 一次性窗口里，主 Agent 只回收 20 行精炼结论 |
-| 对 5 个独立模块并行做安全审计 / 测试覆盖分析 | **Fan-Out 并行 Subagents** | **吞吐加速**！无共享写状态，5 倍墙钟时间提速 |
-| 两个独立大特性需要同时改代码并分别跑全量测试 | **Subagent + Git Worktree 隔离** | **文件系统隔离**！每个编辑者拥有独立分支与工作目录，通过正常 Git Merge 解决冲突 |
-| 高度不确定、需要频繁互相推翻设计的探索性任务 | **单 Agent（或人工参与）** | 强耦合决策拆成多 Agent 会陷入无限扯皮与传话失真 |
+| 需要在大型仓库里翻阅 30 个文件做前期调研 | **只读 Subagent（Researcher）** | **上下文隔离**：30 个文件的翻找噪音留在子 Agent 一次性窗口里，主 Agent 只回收 20 行精炼结论 |
+| 对 5 个独立模块并行做安全审计 / 测试覆盖分析 | **有界 Fan-Out 并行 Subagents** | **吞吐加速**：无共享写状态，5 倍墙钟时间提速 |
+| 跨模块大重构（如先改 Schema，再并行改后端与前端，最后统一集成） | **SharedTaskBoard DAG + Git Worktree 隔离** | **依赖解耦 + 物理隔离**：按任务依赖与路径租约调度，杜绝踩文件与乱序合并 |
+| 高度不确定、需要频繁推翻假设的探索性设计 | **单 Agent（或人工深度参与）** | 强耦合决策拆成多 Agent 只会放大传话失真与内耗 |
 
-请记住其中最具性价比、日常使用频率最高的模式——**「上下文隔离型只读 Subagent」**：
+---
+
+## 12.2 模式一：上下文隔离型 Subagent 与最小权限扇出
+
+日常性价比最高的多智能体形态是**主从隔离型 Subagent**：主 Agent（Coordinator）保持极度干净的战略上下文，把脏活累活（大范围代码调研、日志排障、文档检索）外包给一次性只读 Subagent：
 
 ```mermaid
 flowchart LR
-    Main["主 Agent (Coordinator)<br/>保持极度干净的决策上下文"] -->|"派发只读调研任务"| Sub1["Subagent A (Researcher)<br/>读 15 个认证相关文件<br/>消费 45K 临时 Token"]
-    Main -->|"派发只读调研任务"| Sub2["Subagent B (Researcher)<br/>读 12 个计费相关文件<br/>消费 38K 临时 Token"]
+    Main["主 Agent (Coordinator)<br/>保持极度干净的决策上下文"] -->|"派发只读调研 Brief"| Sub1["Subagent A (Researcher)<br/>读 15 个认证文件<br/>消费 45K 临时 Token"]
+    Main -->|"派发只读调研 Brief"| Sub2["Subagent B (Researcher)<br/>读 12 个计费文件<br/>消费 38K 临时 Token"]
     Sub1 -->|"仅返回 300 Token 结构化结论"| Main
     Sub2 -->|"仅返回 300 Token 结构化结论"| Main
 ```
 
-子 Agent 哪怕把自己的 60K 窗口填满各种 `grep` 和源码细节，任务结束瞬间连同上下文一起销毁；主 Agent 只收到 300 Token 的高纯度结论，**完美保护了主 Agent 的注意力预算，避免 Context Rot！**
+在 [`code/mini_harness/multi_agent.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) 中，`SubagentOrchestrator` 用三个硬约束保证这种派发既快又稳：
+
+1. **最小权限工具裁剪（`_scoped_registry`）**：`SubagentSpec.allowed_tools` 显式声明工具白名单——派发 `Researcher` 时直接裁掉 `edit_file`、`apply_patch`、`run_shell`，即使子 Agent 在调研第三方代码时遭遇提示词注入，手里也完全没有破坏性武器；
+2. **有界并发扇出（`asyncio.Semaphore(max_concurrency)`）**：防止一次性扇出 30 个子 Agent 把模型 API 的 RPM / TPM 限流瞬间打穿；
+3. **类型化信箱（`AgentMailbox`）**：父子之间不共享可变 `history` 列表，彻底消灭并发读写竞态。
 
 ---
 
-## 12.2 从 0 实现：`SubagentOrchestrator`、最小权限裁剪与并行扇出
+## 12.3 模式二：从“主从派活”到“平级协同”——四大核心原语
 
-来看 [`code/mini_harness/multi_agent.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) 中极简却精准的多智能体编排器设计，核心包含三个关键约束：
+当任务升级为“多个 Agent 持续协作完成一个跨模块特性（Team / Swarm）”时，仅靠简单的 `fan_out` 远远不够。决定多 Agent 协同成败的，是以下**四个确定性协调原语**：
 
-### 1. 最小权限工具裁剪（`_scoped_registry`）
-
-派发一个负责调研的 `Researcher` 子 Agent 时，**绝不能把主 Agent 的 `edit_file`、`apply_patch`、`delete_all` 等写工具透传给它**！`SubagentSpec` 显式声明 `allowed_tools` 白名单，`_scoped_registry` 构造出一个严格裁切后的独立 `ToolRegistry`：
-
-```python
-@dataclass(frozen=True)
-class SubagentSpec:
-    role: str
-    system_prompt: str
-    allowed_tools: tuple[str, ...]
-    max_steps: int = 8
+```mermaid
+flowchart TD
+    Board["1. SharedTaskBoard (任务图 DAG + 路径租约)<br/>t_schema (owned: api/schema.py)"] -->|"完成后释放租约并解锁"| B1["t_backend (owned: api/handler.py)<br/>Worktree A"]
+    Board -->|"落盘契约工件<br/>api_contract.json"| B2["t_frontend (owned: web/client.ts)<br/>Worktree B"]
+    B1 --> Gate["4. MergeGate (拓扑顺序集成验收)<br/>rebase -> 跨模块集成测试 -> merge"]
+    B2 --> Gate
+    Mon["3. StallMonitor (确定性守望器)<br/>巡检停滞超时 / 互审 ping-pong / 团队总预算"] -.->|"跳闸介入 / 升级 Coordinator"| Board
 ```
 
-即使子 Agent 在调研外部代码时遭遇间接提示词注入，手里也根本没有写盘或删文件的武器！
+### 原语 1：共享任务图与文件所有权租约（`SharedTaskBoard`）
 
-### 2. 受控并发扇出（Bounded `fan_out`）
+多 Agent 协同最大的根源性 Bug 是**“两个人不知情地同时改同一个文件”**。仅仅靠在提示词里嘱咐“你们商量好别改重了”在生产中一定会失效。
+
+我们在 [`code/mini_harness/multi_agent.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) 中实现了确定性的 `SharedTaskBoard`：每个 `TaskNode` 显式声明 `depends_on`（前置依赖）和 `owned_paths`（修改路径租约）。
 
 ```python
-async def fan_out(
-    self, jobs: list[tuple[SubagentSpec, str]], *, max_concurrency: int = 4
-) -> list[SubagentReport]:
-    sem = asyncio.Semaphore(max_concurrency)
-
-    async def _run_one(spec: SubagentSpec, task: str) -> SubagentReport:
-        async with sem:
-            return await self.run_subagent(spec, task)
-
-    return list(await asyncio.gather(*(_run_one(s, t) for s, t in jobs)))
+class SharedTaskBoard:
+    def claim(self, task_id: str, worker: str, *, now: float | None = None) -> TaskNode:
+        node = self._tasks[task_id]
+        missing_deps = [d for d in node.depends_on if self._tasks[d].status != "done"]
+        if missing_deps:
+            raise RuntimeError(f"Task '{task_id}' blocked by unfinished deps: {missing_deps}")
+        active_paths = self._active_owned_paths(exclude_task_id=task_id)
+        if self._paths_overlap(node.owned_paths, active_paths):
+            raise RuntimeError(
+                f"Path lease conflict for '{task_id}': {node.owned_paths} overlaps active {active_paths}"
+            )
+        node.owner = worker
+        node.status = "in_progress"
+        return node
 ```
 
-一定要用 `asyncio.Semaphore(max_concurrency)` 给并行子 Agent 加上**并发上限**！如果不限并发一次性扇出 30 个子 Agent，瞬间就能把模型 API 的 RPM / TPM 限流打穿，引发全员 429 重试风暴。
+注意 `_paths_overlap` 处理了**目录前缀包含关系**（例如 `api/` 与 `api/schema.py` 视作重叠冲突）：
+- 当 `worker-1` 认领了 `t_schema`（租用 `api/schema.py`），另一个同样要改 `api/schema.py` 的 `t_overlap` 会自动从 `ready_tasks()` 中隐藏，强行认领也会直接抛出 `Path lease conflict`；
+- 等 `worker-1` 调用 `complete("t_schema", artifacts=("docs/api_contract.json",))`，系统原子释放租约并立刻解锁下游 `t_backend`！
 
-### 3. 结构化消息信箱（`AgentMailbox`）
+### 原语 2：工件驱动的无损交接（Artifact-Driven Handoff）
 
-父子 Agent 之间不共享可变的 `history` 列表，而是通过类型化的 `AgentMailbox` 收发摘要报告与指令，彻底避免并发读写同一个消息列表带来的竞态条件。
+为什么人类研发团队也不靠“口头传话”协作，而是靠**接口文档、Proto/OpenAPI Schema、PR Diff 和测试报告**协作？
 
----
+Agent 之间同理！让后端 Agent 用 500 字散文向前端 Agent 描述新接口，一定会漏字段、拼错枚举值；让它把机器可验证的 `docs/api_contract.json`（或类型定义文件）写入仓库并登记进 `TaskNode.artifacts`，下游 Agent 直接 `read_file` 读这份确定性工件，**传话筒失真直接归零**！
 
-## 12.3 并行写代码的物理隔离：`git worktree`
+### 原语 3：停滞与内耗守望器（`StallMonitor`）
 
-只读调研可以共享同一个本地目录并行跑，但只要有超过 1 个子 Agent 需要**修改文件或运行会写盘的构建/测试**，共享目录就是灾难的开始。
+自主多 Agent 最隐蔽的风险不是“报异常崩溃”，而是**“静默空转烧钱”**：
+- **死锁停滞（Worker Stalled）**：某个 Worker 卡在工具超时或互等消息上超过 5 分钟毫无进展；
+- **互审乒乓（Review Ping-Pong）**：Coder 和 Reviewer 围绕一个细枝末节来回打回超过 3 轮，谁也不肯妥协；
+- **团队预算失控（Team Budget Exceeded）**：单个 Agent 看起来都在预算内，但 5 个 Agent 加起来已经烧掉 60 万 Token！
 
-在现代 Coding Harness 里，最轻巧、最零摩擦的隔离手段不是克隆整套巨大的仓库（太慢且占磁盘），而是 **Git Worktree**——共享同一份 `.git` 对象库，瞬间为每个 Worker 检出独立的分支与工作目录！
-
-[`code/mini_harness/multi_agent.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) 中的 `plan_git_worktree` 为每个编辑 Worker 生成标准化的生命周期命令：
+[`code/mini_harness/multi_agent.py`](https://github.com/bigjar/build-agent-harness-from-scratch/blob/main/code/mini_harness/multi_agent.py) 中的 `StallMonitor.inspect()` 独立于所有 Worker 运行（生产中由定时 Cron/Heartbeat 驱动），一旦检测到三类异常中的任意一种，立刻发射结构化 `StallAlert` 强制打断内耗，把裁决权升级回 Coordinator 或人类：
 
 ```python
-# 1. 创建隔离工作区与专属分支
+alerts = monitor.inspect(board, total_team_tokens=15_000, now=1500.0)
+# -> [StallAlert('budget_exceeded', ...), StallAlert('worker_stalled', ...), StallAlert('review_ping_pong', ...)]
+```
+
+### 原语 4：Git Worktree 物理隔离与拓扑顺序集成门禁
+
+只要有 $\ge 2$ 个编辑型 Worker 同时写代码、跑单测，必须通过 `git worktree` 给每个 Worker 分配独立分支与目录（`plan_git_worktree`）：
+
+```bash
+# 1. 为每个并行 Worker 秒级创建共享 .git 对象库的隔离工作区
 git worktree add -b agent/worker-a ../repo-wt-worker-a HEAD
-# 2. Worker 在 ../repo-wt-worker-a 独立改代码、跑 pytest、提交 commit
-# 3. Coordinator 审阅 diff 并合入主分支，最后清理临时工作区
+# 2. Worker 在隔离目录内改代码、跑局部单测、提交 commit
+# 3. Coordinator 按 SharedTaskBoard.topological_merge_order() 依次集成：
+#    rebase 到最新主干 -> 跑跨模块集成测试 -> 通过则 merge，冲突则精准打回对应 Worker
+# 4. 清理临时目录
 git worktree remove --force ../repo-wt-worker-a
 ```
 
-这一套“**独立 Worktree 修改 → 独立测试通过 → Coordinator 统一合并验收 → 销毁 Worktree**”模式，把多智能体并发冲突问题完全降维成了成熟的 Git 分支协作模型。
+按 `topological_merge_order()` 逐个合入并过集成测试，把“多 Agent 写代码冲突”彻底降维为成熟、可回滚的软件工程 CI 合并门禁。
 
 ---
 
 ## 12.4 确定性 Workflow 编排 vs 自主 Swarm 协同的成本边界
 
-在多智能体谱系里，存在两种风格迥异的编排范式：
-
-| 维度 | 确定性代码编排（Workflow / Fan-out Pipeline） | 自主群聊协同（Autonomous Swarm） |
+| 维度 | 确定性代码编排（DAG Workflow / Fan-out） | 自主群聊协同（Autonomous Swarm） |
 | :--- | :--- | :--- |
-| **控制权** | 确定性脚本决定分片、并发度、汇聚与重试 | 多个 Agent 通过共享消息板互相 `@mention` 自主协作 |
-| **成本与步数可预测性** | **极高**（每个任务有硬 `max_steps` 与明确预算） | 较低（容易出现互相推诿、反复评审、死循环空转） |
-| **适用场景** | 批量文件迁移、多模块并审、分层流水线（90% 工程场景） | 跨领域开放式大项目，需要多角色在动态共享板上持续协商 |
-| **必备护栏** | 并发信号量 + 单任务步数预算 + 汇总校验 | 必须配全局预算上限、防空转监控器（Monitor）与人工介入开关 |
+| **控制权** | 确定性代码决定分片、依赖、租约、并发度与合入顺序 | 多个 Agent 通过共享消息板 `@mention` 自主认领与协商 |
+| **成本与步数可预测性** | **极高**（每个节点都有独立 `max_steps` 与明确工件契约） | 较低（极易出现互相客套、反复评审或范围蔓延） |
+| **适用场景** | 跨模块特性拆分、批量迁移、多视角并审（覆盖 90% 工程需求） | 需求边界尚在演化、需要多专家在共享板上持续讨论的超大型项目 |
+| **必备护栏** | `SharedTaskBoard` + `Semaphore` + `Worktree` | 必须在上述基础上叠加 **`StallMonitor` + 最大互审轮次 + 团队总预算硬闸** |
 
-> **实战建议**：从 **单 Agent** 起步 → 遇到上下文过载先加 **只读 Subagent** → 需要批量处理再上 **确定性 Fan-out / Pipeline** → 只有极少数超大跨领域项目才启用 **Swarm**，且必须为每个成员绑定严格的全局 Token/步数总闸。
+!!! tip "多智能体演进的四级阶梯"
+    永远遵循渐进复杂度：**单 Agent** → 上下文过载时加 **只读隔离 Subagent** → 需要跨模块并行改造时加 **TaskBoard DAG + Worktree** → 只有极少数超大开放项目才引入 **自主 Swarm + StallMonitor**。跳过前两步直接上 Swarm，几乎必然得不偿失。
 
 ---
 
 ## 12.5 工业级对照：Codex 与主流多 Agent Harness
 
-- **OpenAI Codex (`codex-rs/agent-roles`, `agent-graph-store`, `agent-message-board-client`)**：内置了完整的角色模板、智能体图谱状态存储与消息板客户端，支持为子 Agent 分配独立角色与隔离工作区（`inherit` / `share` / `branch`），并将父子通信严格收敛为异步事件消息，父 Agent 无需轮询等待。
-- **DeepAgents**：将 Subagent 委派作为一等工具（`task`）内建在核心 Harness 中，把主 Agent 的规划（Planning）与子 Agent 的上下文隔离无缝结合。
+- **OpenAI Codex (`codex-rs/agent-roles`, `agent-graph-store`, `agent-message-board-client`)**：把多 Agent 能力拆成清晰的基础设施层——角色模板（Roles）、图状态存储（Agent Graph Store）、异步消息板客户端（Message Board）与隔离工作区（`inherit` / `share` / `branch`），支持由独立 Monitor 定时巡检停滞状态，并坚持“异步唤醒而非轮询等待”。
+- **Claude Code / Antigravity Swarm**：主循环支持只读 Subagent 与 Worktree 隔离分支并行执行；在显式多 Agent 协同场景中，通过共享消息板 + 明确任务所有权（Brief 规定边界与完成标准）+ 独立 Monitor 防停滞实现高可控并发。
+- **DeepAgents**：将 Subagent 委派（`task`）与外化任务列表作为一等原语内建在核心运行时里，降低主 Agent 编排心智负担。
 
 ---
 
 ## 12.6 反模式与排坑清单
 
-1. **无限递归派生（Subagent 套娃 Subagent）**：允许子 Agent 随意继续派生孙 Agent，很快就会触发指数级 Token 爆炸。除非有极强理由，默认禁止 Subagent 拥有再派生权限（深度限制 `max_depth = 1`）。
-2. **把父 Agent 50,000 Token 的全部历史原样复制给每个子 Agent**：彻底丧失了“上下文隔离”的价值，还会让成本乘以 $N$ 倍。应当由父 Agent 提炼一份 10 行精炼任务 Brief 交给干净启动的子 Agent。
-3. **只汇总成功结果、静默吞掉失败子任务**：`fan_out` 返回的 `SubagentReport` 必须显式包含 `status`、`steps` 和 `usage`；若 4 个子任务里挂了 1 个，主 Agent 必须清楚知道哪一块缺失，而不是假装全量完成。
+1. **无限递归派生（Subagent 套娃 Subagent）**：允许子 Agent 随意继续派生孙 Agent，会迅速引发指数级 Token 爆炸。默认强约束 `max_depth = 1`，只允许 Coordinator 派发 Worker。
+2. **用自然语言群聊代替共享任务板与路径租约**：两个模型在聊天记录里互相说“好，我来改 A，你来改 B”，三轮之后各自一压缩上下文就忘了约定，照样同时改同一个文件。所有权必须落在 `SharedTaskBoard` 确定性代码里。
+3. **没有最大互审轮次限制（`max_review_rounds`）**：把 Coder Agent 和 Reviewer Agent 接成闭环却不设轮次上限，是生产中最容易烧出天价账单的多 Agent 事故之一；超过 3 轮未收敛必须强制升级裁决。
+4. **把父 Agent 50,000 Token 的完整历史原样复制给每个子 Agent**：彻底毁掉“上下文隔离”价值且让费用乘以 $N$ 倍。永远通过“精炼 Brief + 确定性落盘 Artifact”交接。
 
-至此，第四篇「安全沙箱、扩展生态与多智能体协同」全部落成！我们的 Harness 在功能与安全上已经羽翼丰满。但真正区分“酷炫玩具”与“可信赖工业系统”的最后一道关口，在于**看不见的工程基建**——线上出怪 Bug 怎么单步复现？改了一行提示词怎么证明真的变强了？怎么把它部署成同时支撑 CLI、IDE 与云端任务的生产服务？最后一篇，我们进入 **可观测性、评测飞轮与生产落地**！
+至此，第四篇「安全沙箱、扩展生态与多智能体协同」全部落成！最后一块拼图在于看不见的生产工程基建——下一篇，我们进入 **可观测与离线回放、Evals 与 RLVR 飞轮、多端部署，以及全书压轴实战：打造属于你的 7×24 私人云端 Agent**。

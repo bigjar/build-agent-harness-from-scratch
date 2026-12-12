@@ -15,7 +15,7 @@
 | **上下文与压缩策略** | 分层 `AGENTS.md` + `context-fragments` + 自动/手动 Compaction + JSONL Rollout | 分层 `CLAUDE.md` + 显式 KV 缓存断点 + 微压缩/全量 `/compact` + Rollout | 事件流冷凝器（Condenser）自动摘要历史 | 历史观测滑动摘要与窗口化控制 | 上下文中间件 + 外化 Todo/Plan + 文件卸载 | `ContextAssembler`（前缀/尾注严格隔离）+ Tier1 Pruning + Tier2 Compaction + JSONL Fork/Rewind |
 | **安全沙箱与权限** | **行业标杆**：Linux `bwrap`/Landlock + macOS Seatbelt + Windows 沙箱 + Prefix 规则引擎 | 工具权限规则 + 本地沙箱 + 危险命令审批 + Pre/Post Hooks | 全容器化 Docker / 远程云端沙箱强隔离 | Docker 容器隔离执行 | 中间件审批拦截 + 后端沙箱隔离 | `PrefixRuleEngine`（防复合符逃逸）+ `bwrap`/Seatbelt 包装 + 间接注入扫描 |
 | **扩展生态体系** | MCP（STDIO/HTTP）+ Skills + TOML 分层配置 | MCP（含懒加载）+ Skills + Pre/Post Hooks + Plugin 打包 | 自定义 Tool/Action + MCP 集成 | YAML 工具包配置（Tool Bundles） | 插件化中间件 + Tools + Skills | `InMemoryMCPServer` + `LazyToolIndex` + `SkillRegistry` + `HookManager` |
-| **多智能体协同** | `agent-roles` + `agent-graph-store` + 消息板 + 隔离工作区 | 上下文隔离 Subagent + 并行只读调研 + Worktree 支持 | Delegate Action 分层委托 | 单 Agent 深度优化为主 | 内置 `task` Subagent 委派 + 状态隔离 | `SubagentOrchestrator`（最小权限裁剪 + 有界 `fan_out`）+ `plan_git_worktree` |
+| **多智能体协同** | `agent-roles` + `agent-graph-store` + 消息板 + 隔离工作区 | 上下文隔离 Subagent + 并行只读调研 + Worktree 支持 | Delegate Action 分层委托 | 单 Agent 深度优化为主 | 内置 `task` Subagent 委派 + 状态隔离 | `SubagentOrchestrator` + `SharedTaskBoard`（DAG 与路径租约）+ `StallMonitor` + `plan_git_worktree` |
 | **可观测与评测飞轮** | OpenTelemetry + 内部回归评测 + 与模型 RLVR 深度协同 | Trace / 成本统计 + 内部评测基准 + 轨迹优化 | 完整事件流日志 + 原生 SWE-bench 评测框架 | 行业开创性 SWE-bench 评测与轨迹分析 | LangSmith / OpenTelemetry 追踪集成 | `TraceCollector` + `RecordReplayProvider` + `LoopGuard` + `evals.py`（`pass@k` + RLVR JSONL 导出） |
 
 ---
@@ -36,7 +36,7 @@
    - 用 **JSON-RPC / NDJSON `HarnessServer`** 统一驱动 CLI、IDE 插件、Web UI 与 CI Headless；
    - 引入 **MCP 懒加载 + Skills + Pre/Post Hooks** 承接企业内部系统与合规红线；
    - 按需引入 **只读 Subagent + Git Worktree** 加速复杂调研与并行修改；
-   - 针对云端异步任务引入 **容器预热快照 + 微虚拟机隔离 + 分级 `ModelRouter`**，并打通失败轨迹分析与模型后训练飞轮。
+   - 针对云端/私人常驻场景：个人开发者按第 16 章用 **Mac mini / VPS + 零端口隧道 + `SuspendedApprovalStore` + `BudgetCircuitBreaker`** 搭建 7×24 私人云端 Agent；企业团队按第 15 章升级至 **容器预热快照 + 微虚拟机隔离 + 分级 `ModelRouter`**，并打通失败轨迹与模型后训练飞轮。
 
 ---
 

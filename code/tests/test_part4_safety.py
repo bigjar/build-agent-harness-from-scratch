@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from mini_harness.extensions import (
     HookDecision,
     HookManager,
@@ -14,8 +16,11 @@ from mini_harness.extensions import (
     SkillRegistry,
 )
 from mini_harness.multi_agent import (
+    SharedTaskBoard,
+    StallMonitor,
     SubagentOrchestrator,
     SubagentSpec,
+    TaskNode,
     plan_git_worktree,
 )
 from mini_harness.protocol import ToolCall, ToolResult
@@ -144,3 +149,46 @@ def test_subagent_fanout_isolation_and_worktree_plan(tmp_path: Path) -> None:
     wt = plan_git_worktree(tmp_path, "worker-a")
     assert wt.branch_name == "agent/worker-a"
     assert wt.create_cmd[:3] == ("git", "worktree", "add")
+
+
+def test_shared_task_board_leases_dag_and_stall_monitor() -> None:
+    board = SharedTaskBoard()
+    board.add_task(TaskNode("t_schema", "Define API schema", owned_paths=("api/schema.py",)))
+    board.add_task(
+        TaskNode(
+            "t_backend",
+            "Implement backend handler",
+            depends_on=("t_schema",),
+            owned_paths=("api/handler.py",),
+        )
+    )
+    board.add_task(
+        TaskNode(
+            "t_overlap",
+            "Refactor schema comments",
+            owned_paths=("api/schema.py",),
+        )
+    )
+
+    # Initially t_schema and t_overlap are ready; t_backend waits for t_schema
+    assert {t.task_id for t in board.ready_tasks()} == {"t_schema", "t_overlap"}
+
+    # Once worker-1 claims t_schema, t_overlap is blocked by path ownership lease!
+    board.claim("t_schema", "worker-1", now=1000.0)
+    assert board.ready_tasks() == []
+    with pytest.raises(RuntimeError, match="Path lease conflict"):
+        board.claim("t_overlap", "worker-2", now=1001.0)
+
+    # Completing t_schema releases path lease AND unlocks t_backend
+    board.complete("t_schema", artifacts=("docs/api_contract.json",), now=1010.0)
+    assert {t.task_id for t in board.ready_tasks()} == {"t_backend", "t_overlap"}
+    assert board.topological_merge_order().index("t_schema") < board.topological_merge_order().index("t_backend")
+
+    # StallMonitor flags stalled worker, review ping-pong, and team budget burn
+    board.claim("t_backend", "worker-2", now=1020.0)
+    for _ in range(3):
+        board.record_review_round("t_backend", now=1030.0)
+    monitor = StallMonitor(stall_timeout_sec=120.0, max_review_rounds=3, max_team_tokens=10_000)
+    alerts = monitor.inspect(board, total_team_tokens=15_000, now=1500.0)
+    kinds = {a.kind for a in alerts}
+    assert kinds == {"budget_exceeded", "worker_stalled", "review_ping_pong"}

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 from pathlib import Path
 
@@ -16,6 +18,13 @@ from mini_harness.evals import (
 )
 from mini_harness.loop import AgentLoop
 from mini_harness.observability import LoopGuard, RecordReplayProvider, TraceCollector
+from mini_harness.personal_cloud import (
+    BudgetCircuitBreaker,
+    SuspendedApprovalStore,
+    TriggerDeduplicator,
+    TriggerEvent,
+    verify_webhook_signature,
+)
 from mini_harness.protocol import ToolCall, Usage
 from mini_harness.provider import ModelResponse, ScriptedProvider
 from mini_harness.server import HarnessServer, ModelRouter
@@ -129,3 +138,60 @@ def test_harness_json_rpc_server_and_model_router() -> None:
         )
     )
     assert close_resp["result"]["closed"] is True
+
+
+def test_personal_cloud_triggers_budget_breaker_and_async_suspend_resume(tmp_path: Path) -> None:
+    # 1. Webhook HMAC signature & idempotency dedup
+    secret = "my-personal-webhook-secret"
+    body = b'{"action":"opened","issue":42}'
+    sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    assert verify_webhook_signature(secret, body, sig) is True
+    assert verify_webhook_signature(secret, body, "sha256=bad") is False
+
+    dedup = TriggerDeduplicator()
+    evt = TriggerEvent(source="webhook", project="payments", prompt="Triage #42", idempotency_key="gh-42")
+    assert dedup.accept(evt.idempotency_key) is True
+    assert dedup.accept(evt.idempotency_key) is False
+
+    # 2. Unattended spending circuit breaker
+    breaker = BudgetCircuitBreaker(hourly_limit_usd=1.5, daily_limit_usd=5.0, max_cron_runs_per_day=2)
+    assert breaker.check_allowed(source="cron", estimated_usd=0.5, now=1000.0)[0] is True
+    breaker.record(source="cron", cost_usd=1.2, now=1010.0)
+    ok, reason = breaker.check_allowed(source="cron", estimated_usd=0.5, now=1100.0)
+    assert not ok and "hourly budget" in reason
+
+    # 3. Cross-hour Suspend -> Disk Reload -> Mobile Approve -> Resume
+    store_path = tmp_path / "approvals.json"
+    store = SuspendedApprovalStore(store_path)
+    ticket = store.suspend(
+        session_id="sess_nightly_01",
+        project="payments",
+        rollout_path=tmp_path / "rollout.jsonl",
+        pending_command="git push origin fix/issue-42",
+        reason="remote push requires owner approval",
+        ttl_sec=8 * 3600,
+        now=2000.0,
+    )
+
+    # Simulate process restart 6 hours later when owner approves from phone
+    reloaded = SuspendedApprovalStore(store_path)
+    resolved = reloaded.resolve(ticket.ticket_id, approved=True, approver="owner_mobile", now=2000.0 + 6 * 3600)
+    assert resolved.status == "approved"
+    assert resolved.rollout_path.endswith("rollout.jsonl")
+
+    # Double resolution must fail cleanly
+    with pytest.raises(RuntimeError, match="already resolved"):
+        reloaded.resolve(ticket.ticket_id, approved=True, now=2000.0 + 6 * 3600 + 1)
+
+    # Expired ticket rejects late approval
+    t2 = reloaded.suspend(
+        session_id="sess_old",
+        project="payments",
+        rollout_path=tmp_path / "old.jsonl",
+        pending_command="deploy",
+        reason="prod deploy",
+        ttl_sec=60.0,
+        now=5000.0,
+    )
+    with pytest.raises(TimeoutError, match="expired"):
+        reloaded.resolve(t2.ticket_id, approved=True, now=5200.0)

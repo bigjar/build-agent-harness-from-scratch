@@ -15,8 +15,8 @@
 - **第一篇：全局认知与最小闭环**（第 1–3 章）：Agent Harness 架构全景、100 行事件流 Agentic Loop、Provider 抽象与 Prompt Cache 经济学
 - **第二篇：工具系统与代码操控引擎**（第 4–6 章）：ACI 工具设计与错误自愈、Search/Edit/`apply-patch` 代码编辑引擎、Shell 与持久化终端会话
 - **第三篇：上下文工程与长程记忆**（第 7–9 章）：分层上下文装配与注意力预算、Tool Pruning / Compaction 与 JSONL Rollout 回溯、跨会话长期记忆与检索
-- **第四篇：安全沙箱、扩展生态与多智能体协同**（第 10–12 章）：审批策略与 OS 级沙箱（Seatbelt / Bubblewrap）、MCP / Skills / Hooks 正交分工、Subagent 与 Worktree 编排
-- **第五篇：可观测性、评测体系与生产落地**（第 13–15 章）：Trace 账本与 Record/Replay 确定性调试、SWE-bench 范式 Evals 与 RLVR 数据飞轮、Client-Server 多端与云端部署
+- **第四篇：安全沙箱、扩展生态与多智能体协同**（第 10–12 章）：审批策略与 OS 级沙箱（Seatbelt / Bubblewrap）、MCP / Skills / Hooks 正交分工、Subagent / 任务图租约 / 守望器与 Worktree 协同
+- **第五篇：可观测性、评测体系与生产落地**（第 13–16 章）：Trace 账本与 Record/Replay 确定性调试、SWE-bench 范式 Evals 与 RLVR 数据飞轮、Client-Server 多端与云端部署、7×24 私人云端 Agent（远程异步审批与数据主权）
 - **附录 A & B**：Agent Harness 排坑与反模式手册、主流工业级 Harness（Codex / Claude Code / OpenHands / SWE-agent / DeepAgents）架构对比矩阵
 
 ## 本地运行源码测试与预览电子书
