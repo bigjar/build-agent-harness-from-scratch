@@ -100,6 +100,7 @@ class RecordReplayProvider:
         tools: Sequence[dict[str, Any]] = (),
         *,
         reasoning_effort: str | None = None,
+        on_text_delta: Any = None,
     ) -> ModelResponse:
         fp = self._request_fingerprint(messages, tools)
         if self.mode == "record":

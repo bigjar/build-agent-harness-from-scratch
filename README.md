@@ -27,8 +27,8 @@ pip install -r requirements.txt
 # 1. 离线运行全书配套 mini_harness 单元测试（无需 API Key）
 PYTHONPATH=code pytest code/tests -v
 
-# 2. 运行 100 行最小闭环示例
-PYTHONPATH=code python3 code/examples/quickstart_loop.py
+# 2. 离线体验交互式 Coding Agent CLI（或配置 OPENAI_API_KEY 接入真实模型）
+PYTHONPATH=code python3 -m mini_harness.cli --demo
 
 # 3. 本地实时预览电子书
 mkdocs serve

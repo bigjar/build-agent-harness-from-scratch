@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -13,6 +13,121 @@ import urllib.error
 import urllib.request
 
 from .protocol import Message, ToolCall, Usage
+
+TextDeltaCallback = Callable[[str], None]
+
+
+@dataclass
+class _ToolCallAccumulator:
+    id: str = ""
+    name: str = ""
+    arg_chunks: list[str] = field(default_factory=list)
+
+
+class SSEStreamAssembler:
+    """Reassembles OpenAI-compatible Server-Sent Events (SSE) into a ModelResponse.
+
+    Handles the classic real-world streaming pitfalls:
+    1. Multi-tool interleaved chunks keyed by `delta.tool_calls[*].index`;
+    2. Tool arguments split arbitrarily across TCP/SSE frames (e.g. '{"pa' + 'th": ...}');
+    3. Final usage-only chunk (`choices: []`) when `stream_options.include_usage=true`;
+    4. Malformed partial JSON arguments when a stream truncates mid-tool-call.
+    """
+
+    def __init__(self, *, model: str = "unknown") -> None:
+        self.model = model
+        self._text_parts: list[str] = []
+        self._tool_acc: dict[int, _ToolCallAccumulator] = {}
+        self._usage = Usage()
+        self._finish_reason = "stop"
+        self.done = False
+
+    def feed_sse_line(
+        self, line: str, *, on_text_delta: TextDeltaCallback | None = None
+    ) -> str | None:
+        """Feed one raw SSE line (e.g. 'data: {...}'). Returns text delta if any."""
+        stripped = line.strip()
+        if not stripped or stripped.startswith(":") or not stripped.startswith("data:"):
+            return None
+        payload_str = stripped[5:].strip()
+        if payload_str == "[DONE]":
+            self.done = True
+            return None
+
+        chunk = json.loads(payload_str)
+        if "model" in chunk:
+            self.model = chunk["model"]
+
+        # Usage may arrive on a trailing chunk with empty choices
+        raw_usage = chunk.get("usage")
+        if raw_usage:
+            cached = (raw_usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+            self._usage = Usage(
+                input_tokens=raw_usage.get("prompt_tokens", 0),
+                cached_input_tokens=cached,
+                output_tokens=raw_usage.get("completion_tokens", 0),
+            )
+
+        choices = chunk.get("choices") or []
+        if not choices:
+            return None
+        choice = choices[0]
+        if choice.get("finish_reason"):
+            self._finish_reason = choice["finish_reason"]
+
+        delta = choice.get("delta") or {}
+        text_delta = delta.get("content")
+        if text_delta:
+            self._text_parts.append(text_delta)
+            if on_text_delta is not None:
+                on_text_delta(text_delta)
+
+        for tc_delta in delta.get("tool_calls") or []:
+            idx = int(tc_delta.get("index", 0))
+            acc = self._tool_acc.setdefault(idx, _ToolCallAccumulator())
+            if tc_delta.get("id"):
+                acc.id = tc_delta["id"]
+            fn = tc_delta.get("function") or {}
+            if fn.get("name"):
+                acc.name += fn["name"]
+            if fn.get("arguments"):
+                acc.arg_chunks.append(fn["arguments"])
+
+        return text_delta
+
+    def feed_lines(
+        self, lines: Iterable[str], *, on_text_delta: TextDeltaCallback | None = None
+    ) -> "ModelResponse":
+        for line in lines:
+            self.feed_sse_line(line, on_text_delta=on_text_delta)
+        return self.finalize()
+
+    def finalize(self) -> "ModelResponse":
+        tool_calls: list[ToolCall] = []
+        for idx in sorted(self._tool_acc):
+            acc = self._tool_acc[idx]
+            raw_args = "".join(acc.arg_chunks).strip() or "{}"
+            try:
+                parsed_args = json.loads(raw_args)
+                if not isinstance(parsed_args, dict):
+                    parsed_args = {"_raw_value": parsed_args}
+            except json.JSONDecodeError as exc:
+                # Surface broken JSON cleanly to ToolRegistry so the model can self-heal!
+                parsed_args = {"_json_parse_error": str(exc), "_raw_arguments": raw_args}
+            tool_calls.append(
+                ToolCall(
+                    id=acc.id or f"call_{idx}",
+                    name=acc.name,
+                    arguments=parsed_args,
+                )
+            )
+        return ModelResponse(
+            text="".join(self._text_parts),
+            tool_calls=tool_calls,
+            usage=self._usage,
+            model=self.model,
+            finish_reason=self._finish_reason,
+        )
 
 
 @dataclass
@@ -36,6 +151,7 @@ class ModelProvider(Protocol):
         tools: Sequence[dict[str, Any]] = (),
         *,
         reasoning_effort: str | None = None,
+        on_text_delta: TextDeltaCallback | None = None,
     ) -> ModelResponse: ...
 
 
@@ -139,6 +255,7 @@ class RetryingProvider:
         tools: Sequence[dict[str, Any]] = (),
         *,
         reasoning_effort: str | None = None,
+        on_text_delta: TextDeltaCallback | None = None,
     ) -> ModelResponse:
         # Enforce deterministic tool ordering so callers cannot accidentally bust KV cache
         sorted_tools = sorted(tools, key=lambda t: t.get("name", ""))
@@ -149,7 +266,10 @@ class RetryingProvider:
             self.attempts += 1
             try:
                 resp = await self.inner.complete(
-                    messages, sorted_tools, reasoning_effort=reasoning_effort
+                    messages,
+                    sorted_tools,
+                    reasoning_effort=reasoning_effort,
+                    on_text_delta=on_text_delta,
                 )
                 if resp.usage.input_tokens == 0:
                     resp.usage = Usage(
@@ -184,6 +304,7 @@ class ScriptedProvider:
         tools: Sequence[dict[str, Any]] = (),
         *,
         reasoning_effort: str | None = None,
+        on_text_delta: TextDeltaCallback | None = None,
     ) -> ModelResponse:
         self.calls.append(
             {
@@ -193,11 +314,15 @@ class ScriptedProvider:
             }
         )
         if not self._queue:
-            return ModelResponse(text="Done.", usage=Usage(input_tokens=10, output_tokens=2))
-        nxt = self._queue.pop(0)
-        if isinstance(nxt, Exception):
-            raise nxt
-        return nxt
+            resp = ModelResponse(text="Done.", usage=Usage(input_tokens=10, output_tokens=2))
+        else:
+            nxt = self._queue.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            resp = nxt
+        if on_text_delta is not None and resp.text:
+            on_text_delta(resp.text)
+        return resp
 
 
 class OpenAICompatibleProvider:
@@ -288,14 +413,45 @@ class OpenAICompatibleProvider:
                 raise TransientProviderError(f"HTTP {exc.code}: {exc.reason}") from exc
             raise
 
+    def _sync_stream_request(
+        self, payload: dict[str, Any], on_text_delta: TextDeltaCallback | None
+    ) -> ModelResponse:
+        stream_payload = {**payload, "stream": True, "stream_options": {"include_usage": True}}
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(stream_payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+            },
+            method="POST",
+        )
+        assembler = SSEStreamAssembler(model=self.model)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                for raw_line in resp:
+                    assembler.feed_sse_line(
+                        raw_line.decode("utf-8", errors="replace"),
+                        on_text_delta=on_text_delta,
+                    )
+                return assembler.finalize()
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504):
+                raise TransientProviderError(f"HTTP {exc.code}: {exc.reason}") from exc
+            raise
+
     async def complete(
         self,
         messages: Sequence[Message],
         tools: Sequence[dict[str, Any]] = (),
         *,
         reasoning_effort: str | None = None,
+        on_text_delta: TextDeltaCallback | None = None,
     ) -> ModelResponse:
         payload = self._build_payload(messages, tools, reasoning_effort)
+        if on_text_delta is not None:
+            return await asyncio.to_thread(self._sync_stream_request, payload, on_text_delta)
         data = await asyncio.to_thread(self._sync_request, payload)
         choice = data["choices"][0]
         msg = choice["message"]

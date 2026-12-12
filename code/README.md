@@ -6,9 +6,10 @@
 
 | 模块 | 对应章节 | 核心能力 |
 | :--- | :--- | :--- |
+| `mini_harness/cli.py` | 第 1–2 章 | 真实交互式 Coding Agent CLI（支持 `--demo` 离线体验与任意 OpenAI/DeepSeek API Key 实战） |
 | `mini_harness/protocol.py` | 第 2 章 | `Message`、`ToolCall`、`Submission`、`Event` 协议定义 |
-| `mini_harness/loop.py` | 第 2 章 | 异步事件流 Agentic Loop、中断取消、运行中 Steering 注入 |
-| `mini_harness/provider.py` | 第 3 章 | Provider 抽象、OpenAI 兼容 HTTP 适配器、指数退避重试、Prompt Cache 前缀追踪 |
+| `mini_harness/loop.py` | 第 2 章 | 异步事件流 Agentic Loop、流式增量推送、中断取消、运行中 Steering 注入 |
+| `mini_harness/provider.py` | 第 2–3 章 | Provider 抽象、`SSEStreamAssembler` 碎片化流式拼装、指数退避重试、Prompt Cache 前缀追踪 |
 | `mini_harness/tools.py` | 第 4 章 | `ToolSpec`、`ToolRegistry`、只读并行/写入串行调度、ACI 截断与结构化错误 |
 | `mini_harness/editing.py` | 第 5 章 | 行号读取、`rg`/纯 Python 搜索、Search-Replace 与容错 Unified Patch (`apply_patch`) |
 | `mini_harness/shell.py` | 第 6 章 | 短命令与持久化后台会话、危险命令静态风控、进程组超时清理与大输出落盘摘要 |

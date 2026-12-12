@@ -10,6 +10,7 @@ from mini_harness.provider import (
     ModelResponse,
     PromptCacheTracker,
     RetryingProvider,
+    SSEStreamAssembler,
     ScriptedProvider,
     TransientProviderError,
 )
@@ -142,3 +143,41 @@ def test_retrying_provider_recovers_from_transient_errors_and_tracks_cache() -> 
     r3 = asyncio.run(provider.complete(busted_msgs, tools_unsorted))
     # Only tool schema block matches; system prompt & all subsequent messages miss!
     assert r3.usage.cached_input_tokens < r2.usage.cached_input_tokens
+
+
+def test_sse_stream_assembler_reassembles_fragmented_interleaved_tool_calls() -> None:
+    """Real SSE streams split JSON tool arguments across arbitrary TCP chunks and interleave multi-tool calls."""
+    sse_lines = [
+        ": keep-alive comment",
+        'data: {"model":"gpt-4.1-mini","choices":[{"delta":{"content":"Let me "}}]}',
+        'data: {"choices":[{"delta":{"content":"check two files."}}]}',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"read_file","arguments":"{\\"pa"}}]}}]}',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"grep","arguments":"{\\"pattern\\":\\"def"}}]}}]}',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\\":\\"app.py\\"}"}}]}}]}',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":" add\\"}"}}]}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+        'data: {"choices":[],"usage":{"prompt_tokens":500,"completion_tokens":42,"prompt_tokens_details":{"cached_tokens":400}}}',
+        "data: [DONE]",
+    ]
+    streamed: list[str] = []
+    asm = SSEStreamAssembler()
+    resp = asm.feed_lines(sse_lines, on_text_delta=streamed.append)
+
+    assert asm.done is True
+    assert streamed == ["Let me ", "check two files."]
+    assert resp.text == "Let me check two files."
+    assert resp.finish_reason == "tool_calls"
+    assert resp.usage.input_tokens == 500
+    assert resp.usage.cached_input_tokens == 400
+    assert len(resp.tool_calls) == 2
+    assert resp.tool_calls[0] == ToolCall(id="call_a", name="read_file", arguments={"path": "app.py"})
+    assert resp.tool_calls[1] == ToolCall(id="call_b", name="grep", arguments={"pattern": "def add"})
+
+    # Truncated/corrupt JSON must NOT crash the loop; surfaces cleanly for model self-healing
+    broken = SSEStreamAssembler().feed_lines(
+        [
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_bad","function":{"name":"edit","arguments":"{\\"path\\":\\"a.py"}}]}}]}',
+            "data: [DONE]",
+        ]
+    )
+    assert "_json_parse_error" in broken.tool_calls[0].arguments

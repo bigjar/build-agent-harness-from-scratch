@@ -118,9 +118,15 @@ class AgentLoop:
 
             await self._emit(events, tid, EventType.STEP_STARTED, step=step)
 
+            streamed_deltas: list[str] = []
+
+            def _capture_delta(chunk: str) -> None:
+                streamed_deltas.append(chunk)
+
             response: ModelResponse = await self.provider.complete(
                 messages=self.history,
                 tools=tool_specs,
+                on_text_delta=_capture_delta,
             )
             total_usage = total_usage + response.usage
 
@@ -131,11 +137,17 @@ class AgentLoop:
             )
             self.history.append(assistant_msg)
 
-            if response.text:
-                final_text = response.text
+            if streamed_deltas:
+                for chunk in streamed_deltas:
+                    await self._emit(
+                        events, tid, EventType.TEXT_DELTA, delta=chunk, step=step
+                    )
+            elif response.text:
                 await self._emit(
                     events, tid, EventType.TEXT_DELTA, delta=response.text, step=step
                 )
+            if response.text:
+                final_text = response.text
             await self._emit(
                 events,
                 tid,
